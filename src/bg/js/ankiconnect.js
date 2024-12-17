@@ -37,7 +37,7 @@ class Ankiconnect {
             }
             const response = await rawResponse.json();
 
-            if (Object.getOwnPropertyNames(response).length != 2) {
+            if (Object.getOwnPropertyNames(response).length !== 2) {
                 throw 'response has an unexpected number of fields';
             }
             // WHY: response comes from a JSON payload, so its prototype is not
