@@ -34,9 +34,16 @@ if (missing.length > 0) {
     process.exit(1);
 }
 
+// `--test-timeout=<ms>` lets the mutation run fail a hung test quickly instead of waiting for
+// Stryker to kill the process, which also names the timeout in the report. A mutator can hang
+// a test by breaking the code that resolves a promise, so this is the common case there.
+const timeoutArg = process.argv.find(argument => argument.startsWith('--test-timeout='));
+const timeoutFlags = timeoutArg ? [timeoutArg] : [];
+
 // Vendored third-party code is excluded: its coverage says nothing about these tests.
 const result = spawnSync(process.execPath, [
     '--test',
+    ...timeoutFlags,
     '--experimental-test-coverage',
     '--test-coverage-include=src/**',
     '--test-coverage-exclude=src/lib/purify*',
