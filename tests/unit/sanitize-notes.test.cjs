@@ -105,7 +105,7 @@ function frontendRealm() {
         getSentence: () => 'a synthetic sentence',
         isValidElement: () => true
     }, context);
-    return { frontend: dom.window.odh_frontend, sent };
+    return { frontend: dom.window.odh_frontend, sent, dom };
 }
 
 test('buildNote sanitizes every note a dictionary returns', () => {
@@ -128,6 +128,42 @@ test('buildNote cleans the string result form as well', () => {
 
     assert.equal(notes.length, 1);
     assert.ok(!notes[0].definitions[0].includes('onmouseover'));
+});
+
+// The template loop fills the fields a note leaves out. Reading the template with for...in
+// also reached enumerable properties inherited from Object.prototype and copied them in as own
+// properties of the note, which then travelled to rendering and Anki. Object.keys reads the
+// template's own fields only.
+test('inherited enumerable properties do not become note fields', () => {
+    const { dom } = frontendRealm();
+    // The injection must target the content-script realm's Object.prototype — the same object
+    // the loop enumerates — not this file's, which the vm context does not share.
+    Object.defineProperty(dom.window.Object.prototype, 'odhInjectedField', {
+        value: 'from-prototype', enumerable: true, configurable: true, writable: true
+    });
+    try {
+        const notes = dom.window.odh_frontend.buildNote([{ definitions: ['entry'] }]);
+        assert.equal(Object.hasOwn(notes[0], 'odhInjectedField'), false,
+            'an inherited enumerable key must not be copied into the note');
+        assert.deepEqual(Array.from(notes[0].definitions), ['entry'], 'the note content survives');
+    } finally {
+        delete dom.window.Object.prototype.odhInjectedField;
+    }
+});
+
+// The truthiness fallback is part of the contract: an empty string from a dictionary is
+// replaced by the template value, not preserved. Switching this to ?? would keep '' and 0.
+test('every falsy note value still falls back to the template', () => {
+    const { frontend } = frontendRealm();
+    const notes = frontend.buildNote([{
+        reading: '', extrainfo: 0, url: null, sentence: false, definitions: ''
+    }]);
+
+    assert.equal(notes[0].reading, '', 'an empty template value stays empty');
+    assert.equal(notes[0].extrainfo, '', 'a falsy non-string falls back to the template');
+    assert.equal(notes[0].url, '', 'null falls back to the template');
+    assert.equal(notes[0].sentence, 'a synthetic sentence', 'the template sentence is used');
+    assert.equal(notes[0].expression, 'synthetic word', 'the template expression is used');
 });
 
 test('the Anki payload carries sanitized fields only', async () => {

@@ -261,7 +261,7 @@ class ODHServiceworker {
         // WHY: same pending data load as offscreen_Deinflect — the dictionaries may still
         // be parsing.
         await this.dataReady;
-        if (!this.builtin || !this.builtin.dicts || !this.builtin.dicts[dict]) {
+        if (!this.builtin || !this.builtin.dicts || !Object.hasOwn(this.builtin.dicts, dict)) {
             // WHY: a failed data load used to make findTerm throw on an undefined dict,
             // which left the request unanswered.
             callback(odhFail('missing-data', `Builtin dictionary not loaded: ${dict}`));

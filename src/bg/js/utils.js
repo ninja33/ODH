@@ -32,7 +32,7 @@ function sanitizeOptions(options) {
         dictNamelist: [],
     };
 
-    for (const key in defaults) {
+    for (const key of Object.keys(defaults)) {
         if (!Object.hasOwn(options, key)) {
             options[key] = defaults[key];
         }

@@ -9,7 +9,7 @@ class ODHFrontend {
         this.point = null;
         this.notes = null;
         this.sentence = null;
-        this.audio = {};
+        this.audio = new Map();
         this.enabled = true;
         this.mouseselection = true;
         this.activateKey = 16; // shift 16, ctl 17, alt 18
@@ -173,18 +173,18 @@ class ODHFrontend {
     api_playSound(params) {
         let url = params.sound;
 
-        for (let key in this.audio) {
-            this.audio[key].pause();
+        for (const audio of this.audio.values()) {
+            audio.pause();
         }
 
-        const audio = this.audio[url] || new Audio(url);
+        const audio = this.audio.get(url) || new Audio(url);
         audio.currentTime = 0;
         // WHY: play() returns a promise that rejects when the source cannot be played — an
         // undecodable file, or a host that only answers requests carrying a Referer, which
         // scripts cannot set. Report the URL instead of leaving the rejection unhandled.
         audio.play().catch((error) => console.warn('Sound playback failed:', url, error && error.name));
 
-        this.audio[url] = audio;
+        this.audio.set(url, audio);
     }
 
     buildNote(result) {
@@ -206,7 +206,8 @@ class ODHFrontend {
         //if 'result' is array with notes.
         if (Array.isArray(result)) {
             for (const item of result) {
-                for (const key in tmpl) {
+                // NOTE: every falsy value falls back to the template; do not switch to ??.
+                for (const key of Object.keys(tmpl)) {
                     item[key] = item[key] ? item[key] : tmpl[key];
                 }
                 sanitizeNote(item);

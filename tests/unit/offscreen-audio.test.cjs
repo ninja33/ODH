@@ -16,7 +16,7 @@ function offscreenFixture({ play } = {}) {
             this.plays = 0;
             created.push(this);
         }
-        pause() { }
+        pause() { this.pauses = (this.pauses || 0) + 1; }
         play() {
             this.plays++;
             return play ? play(this) : Promise.resolve();
@@ -85,4 +85,19 @@ test('the same url is replayed from one cached element', async () => {
 
     assert.equal(fixture.created.length, 1, 'a repeated url must reuse its element');
     assert.equal(fixture.created[0].plays, 2, 'and it must be played again from the start');
+});
+
+// The url comes from dictionary data, so '__proto__' is reachable input. With a plain object
+// it is a prototype assignment rather than a key: the entry disappears and the pause loop
+// throws. The Map keeps it as an ordinary key.
+test('a __proto__ url is cached as an ordinary key instead of replacing the prototype', async () => {
+    const fixture = offscreenFixture();
+
+    fixture.offscreen.playAudio('__proto__');
+    fixture.offscreen.playAudio('https://cdn.example/after.mp3');
+
+    assert.deepEqual(Array.from(fixture.created).map((audio) => audio.url), ['__proto__', 'https://cdn.example/after.mp3'],
+        'the dangerous url must be stored, and the next one must still work');
+    assert.equal(fixture.created[0].pauses, 1, 'the pause loop must reach the stored element');
+    assert.equal(fixture.created[1].plays, 1, 'and it must not skip the following url');
 });

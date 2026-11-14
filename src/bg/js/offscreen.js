@@ -4,7 +4,7 @@
 const ODH_SANDBOX_ACTIONS = ['loadScript', 'setScriptsOptions', 'findTerm'];
 class ODHOffscreen {
     constructor() {
-        this.audios = {};
+        this.audios = new Map();
         this.sandboxWindow = document.getElementById('sandbox').contentWindow;
         this.agent = new Agent(this.sandboxWindow);
         // add listener
@@ -13,18 +13,18 @@ class ODHOffscreen {
     }
 
     playAudio(url) {
-        for (let key in this.audios) {
-            this.audios[key].pause();
+        for (const audio of this.audios.values()) {
+            audio.pause();
         }
 
-        const audio = this.audios[url] || new Audio(url);
+        const audio = this.audios.get(url) || new Audio(url);
         audio.currentTime = 0;
         // WHY: play() returns a promise that rejects when the source cannot be played — a
         // decode failure, or a host that refuses the request because it wants a Referer we
         // are not allowed to set. Left unhandled it surfaced in the offscreen console as an
         // uncaught error and buried the real cause, so report it with the URL that failed.
         audio.play().catch((error) => console.warn('Audio playback failed:', url, error && error.name));
-        this.audios[url] = audio;
+        this.audios.set(url, audio);
     }
     // message exchange for both servicework and sandbox start from here ...
     

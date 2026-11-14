@@ -21,8 +21,7 @@ function replyFail(kind, detail, callbackId) {
 
 class Sandbox {
     constructor() {
-        this.audios = {};
-        this.dicts = {};
+        this.dicts = new Map();
         this.current = null;
         window.addEventListener('message', e => this.onBackgroundMessage(e));
     }
@@ -77,7 +76,7 @@ class Sandbox {
                 return;
             }
             let script = new SCRIPT();
-            this.dicts[SCRIPT.name] = script;
+            this.dicts.set(SCRIPT.name, script);
             let displayname = typeof(script.displayName) === 'function' ? await script.displayName() : SCRIPT.name;
             replyOk({ name, result: { objectname: SCRIPT.name, displayname } }, callbackId);
         } catch (error) {
@@ -90,13 +89,13 @@ class Sandbox {
     backend_setScriptsOptions(params) {
         let { options, callbackId } = params;
 
-        for (const dictionary of Object.values(this.dicts)) {
+        for (const dictionary of this.dicts.values()) {
             if (typeof(dictionary.setOptions) === 'function')
                 dictionary.setOptions(options);
         }
 
         let selected = options.dictSelected;
-        if (this.dicts[selected]) {
+        if (this.dicts.has(selected)) {
             this.current = selected;
             replyOk(selected, callbackId);
             return;
@@ -107,7 +106,7 @@ class Sandbox {
     async backend_findTerm(params) {
         let { expression, callbackId } = params;
 
-        let dictionary = this.dicts[this.current];
+        let dictionary = this.dicts.get(this.current);
         if (!dictionary || typeof(dictionary.findTerm) !== 'function') {
             replyFail('not-ready', `No selected dictionary: ${this.current}`, callbackId);
             return;

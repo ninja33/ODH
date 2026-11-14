@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const vm = require('node:vm');
 const { loadClassic } = require('../helpers/load-classic.cjs');
 
 // Offscreen replies to the worker are enveloped, so any stub standing in for the relay must
@@ -84,6 +85,34 @@ test('legacy settings cannot override the own-property check', async () => {
     assert.equal(storage.writes[0].options.enabled, false);
     storage.complete();
     await saving;
+});
+
+// The defaults loop must read its own keys only. With for...in it also enumerated enumerable
+// properties inherited from Object.prototype, and the guard checks the target, not the source,
+// so such a key was written into the configuration as an own property.
+//
+// The injection has to happen inside the realm under test: loadClassic runs the code in a vm
+// context, whose Object.prototype is a different object from this file's.
+test('enumerable properties on Object.prototype do not become settings defaults', async () => {
+    const writes = [];
+    const chrome = {
+        runtime: {},
+        storage: { local: {
+            set(options, callback) { writes.push({ options, callback }); },
+            get(keys, callback) { callback({ enabled: true }); }
+        } }
+    };
+    const realm = vm.createContext({ chrome });
+    vm.runInContext(
+        'Object.defineProperty(Object.prototype, "injectedDefault", { value: "from-prototype", enumerable: true, configurable: true, writable: true })',
+        realm
+    );
+    const helpers = loadClassic('src/bg/js/utils.js', '({ loadOptions, saveOptions })', { chrome }, realm);
+
+    const result = await helpers.loadOptions();
+    assert.equal(Object.hasOwn(result, 'injectedDefault'), false,
+        'an inherited enumerable key must not be copied into the configuration');
+    assert.equal(result.enabled, true, 'the real defaults must still be applied');
 });
 
 function settingsWorker({ stubScripts = true } = {}) {

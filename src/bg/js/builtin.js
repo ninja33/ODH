@@ -8,6 +8,7 @@ class Builtin {
     }
 
     findTerm(dictname, term) {
+        if (!Object.hasOwn(this.dicts, dictname)) return null;
         const dict = this.dicts[dictname];
         // WHY: dict comes from a JSON dictionary file, so its prototype is not under our
         // control. A missing entry means the data never loaded; the caller turns that into
