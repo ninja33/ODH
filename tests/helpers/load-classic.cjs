@@ -14,11 +14,15 @@ function loadClassic(file, className, globals = {}, context = null, requires = [
     if (context) Object.assign(context, globals);
     const realm = context || vm.createContext({ ...globals });
     for (const required of requires) {
-        const requiredSource = fs.readFileSync(path.join(projectDir, required), 'utf8');
-        new vm.Script(requiredSource, { filename: required }).runInContext(realm);
+        const requiredPath = path.join(projectDir, required);
+        const requiredSource = fs.readFileSync(requiredPath, 'utf8');
+        new vm.Script(requiredSource, { filename: requiredPath }).runInContext(realm);
     }
-    const source = fs.readFileSync(path.join(projectDir, file), 'utf8');
-    new vm.Script(source, { filename: file }).runInContext(realm);
+    // NOTE: the VM filename must be absolute, or node:test coverage filters cannot match
+    // scripts loaded through this helper and src/ reports as empty.
+    const absFile = path.join(projectDir, file);
+    const source = fs.readFileSync(absFile, 'utf8');
+    new vm.Script(source, { filename: absFile }).runInContext(realm);
     return vm.runInContext(className, realm);
 }
 
