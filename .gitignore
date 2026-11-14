@@ -9,6 +9,9 @@
 # Local toolchain: pinned Node for maintainer offline use (see tools/README.md)
 /tools/
 
+# Mutation testing sandbox left behind by a crashed Stryker run (local tool, see tools/README.md)
+/.stryker-tmp/
+
 # IDE - VSCode
 .vscode/*
 !.vscode/settings.json

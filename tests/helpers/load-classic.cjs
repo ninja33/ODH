@@ -12,7 +12,10 @@ function loadClassic(file, className, globals = {}, context = null, requires = [
     // Passing a context lets a test share one realm when the code under test
     // compares object identity, which does not survive the VM boundary.
     if (context) Object.assign(context, globals);
-    const realm = context || vm.createContext({ ...globals });
+    // NOTE: `process` must reach the realm. Stryker's instrumented code reads the active
+    // mutant id from globalThis.process.env, so without this the mutation run silently
+    // reports every mutant as survived.
+    const realm = context || vm.createContext({ ...globals, process });
     for (const required of requires) {
         const requiredPath = path.join(projectDir, required);
         const requiredSource = fs.readFileSync(requiredPath, 'utf8');
