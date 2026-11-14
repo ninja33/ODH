@@ -114,8 +114,8 @@ class Sandbox {
         }
 
         try {
-            // NOTE: an empty result and a failure are still indistinguishable to callers
-            // here; classifying "not found" is a separate, not yet decided change.
+            // NOTE: an empty result is reported as success; the `not-found` kind stays unused
+            // until classifying "looked up but absent" is decided.
             let notes = await dictionary.findTerm(expression);
             replyOk(notes, callbackId);
         } catch (error) {
