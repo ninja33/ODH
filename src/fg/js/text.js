@@ -5,7 +5,9 @@ const HtmlTagsToReplace = {
 };
 
 function replaceHtmlTag(tag) {
-    return HtmlTagsToReplace[tag] || tag;
+    // WHY: the table is a plain object, so its own prototype answers names like 'toString'
+    // with a function. The character is the only thing that may be replaced.
+    return Object.hasOwn(HtmlTagsToReplace, tag) ? HtmlTagsToReplace[tag] : tag;
 }
 
 function escapeHtmlTag(string) {
