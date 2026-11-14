@@ -152,7 +152,7 @@ test('a non-string message does not leak through as text', () => {
 
 // The transport check answers "is this an envelope at all", so a non-object must never satisfy
 // it: a string or number carrying the tag property is not a reply.
-test('a primitive carrying the tag is still not an envelope', () => {
+test('a primitive is never an envelope', () => {
     const { odhIsEnvelope } = envelopeRealm();
     assert.equal(odhIsEnvelope('__odhReply'), false);
     assert.equal(odhIsEnvelope(42), false);
