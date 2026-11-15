@@ -185,7 +185,7 @@ test('cutSentence clamps the window when the word is in the first sentence', () 
 test('cutSentence does not split a sentence after an abbreviation', () => {
     const { helpers } = realm();
     const text = 'He lives in the U.S. The cat here. Four.';
-    assert.equal(helpers.cutSentence('cat', 0, text, 2), 'He lives in the U.S. The <b>cat</b> here. Four.');
+    assert.equal(helpers.cutSentence('cat', 0, text, 2), 'He lives in the U.S. The <b>cat</b> here. ');
 });
 
 // When the window is wider than the text, the right edge clamps to the last sentence and the
@@ -235,6 +235,113 @@ test('cutSentence keeps the window width when clipping at the end', () => {
     const { helpers } = realm();
     const text = 'One. Two. Three. Four. The cat here.';
     assert.equal(helpers.cutSentence('cat', 0, text, 3), 'Three. Four. The <b>cat</b> here.');
+});
+
+test('cutSentence treats only the U.S. and U.K. final periods as sentence boundaries', () => {
+    const { helpers } = realm();
+    const usText = 'The U.S. works. Next.';
+    assert.equal(helpers.cutSentence('works', usText.indexOf('works'), usText, 1), '<b>works</b>. ');
+    assert.equal(helpers.cutSentence('Next', usText.indexOf('Next'), usText, 1), '<b>Next</b>.');
+    const ukText = 'The U.K. works. Next.';
+    assert.equal(helpers.cutSentence('works', ukText.indexOf('works'), ukText, 1), '<b>works</b>. ');
+});
+
+test('cutSentence keeps approved e.g. and i.e. abbreviations together', () => {
+    const { helpers } = realm();
+    const egText = 'Use e.g. cats. Next.';
+    assert.equal(helpers.cutSentence('cats', egText.indexOf('cats'), egText, 1), 'Use e.g. <b>cats</b>. ');
+    const ieText = 'That is, i.e. cats. Next.';
+    assert.equal(helpers.cutSentence('cats', ieText.indexOf('cats'), ieText, 1), 'That is, i.e. <b>cats</b>. ');
+});
+
+test('cutSentence keeps Dr., Mr., and Mrs. attached to the name that follows', () => {
+    const { helpers } = realm();
+    for (const title of ['Dr.', 'Mr.', 'Mrs.']) {
+        const text = `${title} Smith arrived. Next.`;
+        assert.equal(helpers.cutSentence('Smith', text.indexOf('Smith'), text, 1), `${title} <b>Smith</b> arrived. `);
+    }
+});
+
+test('cutSentence splits an unlisted single-letter abbreviation', () => {
+    const { helpers } = realm();
+    const text = 'The answer is A. Next.';
+    assert.equal(helpers.cutSentence('Next', text.indexOf('Next'), text, 1), '<b>Next</b>.');
+});
+
+test('cutSentence does not split on colons or semicolons', () => {
+    const { helpers } = realm();
+    assert.equal(helpers.cutSentence('ok', 0, 'Yes: ok. Next.', 1), 'Yes: <b>ok</b>. ');
+    assert.equal(helpers.cutSentence('ok', 0, 'Yes; ok. Next.', 1), 'Yes; <b>ok</b>. ');
+});
+
+test('cutSentence bolds only the offset-selected occurrence for zero and positive windows', () => {
+    const { helpers } = realm();
+    const text = 'cat one. cat two. cat three.';
+    const expected = 'cat one. <b>cat</b> two. cat three.';
+    assert.equal(helpers.cutSentence('cat', 9, text, 0), expected);
+    assert.equal(helpers.cutSentence('cat', 9, text, 3), expected);
+});
+
+test('cutSentence uses the first containing sentence on invalid offsets', () => {
+    const { helpers } = realm();
+    const text = 'One. The cat ran. Two. Another cat here. Four.';
+    assert.equal(helpers.cutSentence('cat', 7, text, 3), 'One. The <b>cat</b> ran. Two. ');
+    assert.equal(helpers.cutSentence('cat', 99, text, 3), 'One. The <b>cat</b> ran. Two. ');
+});
+
+test('cutSentence keeps the opening window unbolded when the word is absent', () => {
+    const { helpers } = realm();
+    assert.equal(helpers.cutSentence('missing', 0, 'One. Two. Three.', 2), 'One. Two. ');
+});
+
+test('cutSentence does not split on full-width colon or semicolon', () => {
+    const { helpers } = realm();
+    assert.equal(helpers.cutSentence('ok', 0, 'Yes： ok. Next.', 1), 'Yes： <b>ok</b>. ');
+    assert.equal(helpers.cutSentence('ok', 0, 'Yes； ok. Next.', 1), 'Yes； <b>ok</b>. ');
+});
+
+test('cutSentence bolds the repeated occurrence selected by its exact offset', () => {
+    const { helpers } = realm();
+    assert.equal(helpers.cutSentence('Cat', 5, 'Cat. Cat. Dog.', 1), '<b>Cat</b>. ');
+});
+
+test('cutSentence keeps a closing parenthesis with the prior punctuation boundary', () => {
+    const { helpers } = realm();
+    assert.equal(helpers.cutSentence('Next', 7, 'Done.) Next.', 1), 'Done.) <b>Next</b>.');
+});
+
+test('cutSentence preserves extra boundary whitespace as the next sentence prefix', () => {
+    const { helpers } = realm();
+    assert.equal(helpers.cutSentence('Next', 7, 'Done.  Next.', 1), ' <b>Next</b>.');
+});
+
+test('cutSentence requires case-sensitive exact offset matches', () => {
+    const { helpers } = realm();
+    const text = 'The Cat ran. The cat sat.';
+    assert.equal(helpers.cutSentence('cat', 4, text, 1), 'The <b>cat</b> sat.');
+});
+
+test('cutSentence does not split an ellipsis when no whitespace follows', () => {
+    const { helpers } = realm();
+    const text = 'The Cat ran…Another cat here.';
+    assert.equal(helpers.cutSentence('cat', 14, text, 1), 'The Cat ran…Another <b>cat</b> here.');
+});
+
+test('cutSentence splits after a period followed by a straight single quote', () => {
+    const { helpers } = realm();
+    assert.equal(helpers.cutSentence('Next', 12, "He said 'Go.' Next.", 1), '<b>Next</b>.');
+});
+
+test('cutSentence keeps an unterminated tail as a selectable sentence', () => {
+    const { helpers } = realm();
+    const text = 'One. Two. Tail';
+    assert.equal(helpers.cutSentence('Tail', text.indexOf('Tail'), text, 1), '<b>Tail</b>');
+});
+
+test('cutSentence includes an unterminated tail in a wider window', () => {
+    const { helpers } = realm();
+    const text = 'One. Two. Tail';
+    assert.equal(helpers.cutSentence('Tail', text.indexOf('Tail'), text, 3), 'One. Two. <b>Tail</b>');
 });
 
 // The lookup table inherits Object.prototype, so a plain member read answers inherited names

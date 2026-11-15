@@ -54,6 +54,10 @@ export default [
             // repository and never shipped. Without this entry `npm run lint` walks the whole
             // prototype copy of the extension under .agents/experiments/.
             '.agents/**',
+            // Stryker's transient mutation sandboxes (tools/stryker) contain
+            // instrumented copies of the sources; linting them fails on the
+            // mutations by design.
+            '.stryker-tmp/**',
             'src/bg/data/**',
             // Vendored dictionaries are eval-loaded third-party scripts; their
             // class names are persisted dictionary IDs, so they are excluded

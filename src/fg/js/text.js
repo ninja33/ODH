@@ -59,54 +59,92 @@ function isEmpty(word) {
 }
 
 function cutSentence(word, offset, sentence, sentenceNum) {
+    const abbreviations = /(?:^|[\s([{])(?:e\.g|i\.e|Dr|Mr|Mrs)\.(?!\w)$/i;
+    const sentenceParts = [];
+    let start = 0;
 
-    if (sentenceNum > 0) {
-        let arr = sentence.match(/((?![.!?;:。！？]['"’”]?\s).|\n)*[.!?;:。！？]['"’”]?(\s|.*$)/g);
-        if (arr && arr.length > 1) {
-            arr = arr.reduceRight((accumulation, current) => {
-                if (current.search(/\.\w{0,3}\.\s$/g) !== -1) {
-                    accumulation[0] = current + accumulation[0];
-                } else {
-                    accumulation.unshift(current);
-                }
-                return accumulation;
-            }, ['']);
-            arr = arr.filter(x => x.length);
-        } else {
-            arr = [sentence];
+    for (let index = 0; index < sentence.length; index += 1) {
+        const punctuation = sentence[index];
+        if (!'.!?。！？'.includes(punctuation)) {
+            continue;
         }
 
-        let index = arr.findIndex(ele => { //try to exactly match to word based on offset.
-            if (ele.includes(word) && ele.searchAll(word).includes(offset))
-                return true;
-            else
-                offset -= ele.length;
-        });
-
-        if (index == -1) // fallback if can not exactly find word.
-            index = arr.findIndex(ele => ele.includes(word));
-
-        let left = Math.ceil((sentenceNum - 1) / 2);
-        let start = index - left;
-        let end = index + ((sentenceNum - 1) - left);
-
-        if (start < 0) {
-            start = 0;
-            end = sentenceNum - 1;
-        } else if (end > (arr.length - 1)) {
-            end = arr.length - 1;
-
-            if ((end - (sentenceNum - 1)) < 0) {
-                start = 0;
-            } else {
-                start = end - (sentenceNum - 1);
-            }
+        let end = index + 1;
+        while (end < sentence.length && '"’”\''.includes(sentence[end])) {
+            end += 1;
+        }
+        if (end < sentence.length && !/\s/.test(sentence[end])) {
+            continue;
         }
 
-        return arr.slice(start, end + 1).join('').replaceAll(word, word.replace(/[^\s]+/g,'<b>$&</b>'));
-    } else {
-        return sentence.replace(word, word.replace(/[^\s]+/g,'<b>$&</b>'));
+        const prefix = sentence.slice(start, index + 1);
+        const dottedInternal = punctuation === '.' && /^(?:S|K|g|i)\./i.test(sentence.slice(index + 1)) && /(?:U|e)\.$/i.test(sentence.slice(Math.max(start, index - 1), index + 1));
+        if (dottedInternal || punctuation === '.' && abbreviations.test(prefix)) {
+            continue;
+        }
+
+        if (end < sentence.length && /\s/.test(sentence[end])) {
+            end += 1;
+        }
+        sentenceParts.push(sentence.slice(start, end));
+        start = end;
     }
+    if (start < sentence.length) {
+        sentenceParts.push(sentence.slice(start));
+    }
+    if (sentenceParts.length === 0) {
+        sentenceParts.push(sentence);
+    }
+
+    const matches = [];
+    if (word) {
+        let position = sentence.indexOf(word);
+        while (position !== -1) {
+            matches.push(position);
+            position = sentence.indexOf(word, position + word.length);
+        }
+    }
+
+    const selectedMatch = matches.includes(offset) ? offset : matches[0];
+    let anchorIndex = 0;
+    if (selectedMatch !== undefined) {
+        let consumed = 0;
+        anchorIndex = sentenceParts.findIndex(part => {
+            const contains = selectedMatch >= consumed && selectedMatch < consumed + part.length;
+            consumed += part.length;
+            return contains;
+        });
+        if (anchorIndex < 0) {
+            anchorIndex = 0;
+        }
+    }
+
+    let windowParts = sentenceParts;
+    let windowStartIndex = 0;
+    if (sentenceNum > 0) {
+        const left = Math.ceil((sentenceNum - 1) / 2);
+        let windowStart = anchorIndex - left;
+        let windowEnd = windowStart + sentenceNum;
+        if (windowStart < 0) {
+            windowStart = 0;
+            windowEnd = Math.min(sentenceNum, sentenceParts.length);
+        } else if (windowEnd > sentenceParts.length) {
+            windowEnd = sentenceParts.length;
+            windowStart = Math.max(0, windowEnd - sentenceNum);
+        }
+        windowStartIndex = windowStart;
+        windowParts = sentenceParts.slice(windowStart, windowEnd);
+    }
+
+    const windowStartOffset = sentenceParts.slice(0, windowStartIndex).join('').length;
+    let result = windowParts.join('');
+    if (selectedMatch !== undefined && selectedMatch >= windowStartOffset && selectedMatch < windowStartOffset + result.length) {
+        const localOffset = selectedMatch - windowStartOffset;
+        const matchText = sentence.slice(selectedMatch, selectedMatch + word.length);
+        const markedText = matchText.replace(/[^\s]+/g, '<b>$&</b>');
+        result = result.slice(0, localOffset) + markedText + result.slice(localOffset + word.length);
+    }
+    return result;
 }
 
 const BLOCK_TAGS = new Set([
