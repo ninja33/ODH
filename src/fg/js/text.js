@@ -30,10 +30,6 @@ String.prototype.searchAll = function(search) {
     return indices;
 };
 
-function isPDFJSPage() {
-    return (document.querySelectorAll('div#viewer.pdfViewer').length > 0);
-}
-
 function isEmpty(word) {
     return (!word);
 }
@@ -89,121 +85,405 @@ function cutSentence(word, offset, sentence, sentenceNum) {
     }
 }
 
-function getSelectionOffset(node) {
-    const range = window.getSelection().getRangeAt(0);
-    const clone = range.cloneRange();
-    clone.selectNodeContents(node);
-    clone.setEnd(range.startContainer, range.startOffset);
-    let start = clone.toString().length;
-    clone.setEnd(range.endContainer, range.endOffset);
-    let end = clone.toString().length;
-    return { start, end };
+const BLOCK_TAGS = new Set([
+    'ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BODY', 'DD', 'DIV', 'DL', 'DT', 'FIELDSET',
+    'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER',
+    'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'TABLE', 'TBODY', 'TD', 'TFOOT',
+    'TH', 'THEAD', 'TR', 'UL'
+]);
 
+function isFormControlNode(node) {
+    let current = node && (node.nodeType === 1 ? node : node.parentElement);
+    while (current) {
+        if (current.tagName === 'INPUT' || current.tagName === 'TEXTAREA') {
+            return true;
+        }
+        current = current.parentElement;
+    }
+    return false;
 }
 
-function getPDFNode(node) {
-
-    let backwardindex = 0;
-    do {
-        node = node.parentNode;
-    } while (node.name && node.nodeName.toUpperCase() != 'SPAN' && node.nodeName.toUpperCase() != 'DIV');
-    let currentspan = node;
-
-    let sentenceNodes = [currentspan];
-    let previous;
-    while ((previous = node.previousSibling)) {
-        sentenceNodes.unshift(previous);
-        backwardindex += 1;
-        if (previous.textContent.search(/[.!?;:。！？]['"’”]?(\s|.*$)/g) != -1)
-            break;
-        else
-            node = previous;
+function isFormControlSelection(selection) {
+    if (isFormControlNode(document.activeElement)) {
+        return true;
     }
-
-    node = currentspan;
-    let next;
-    while ((next = node.nextSibling)) {
-        sentenceNodes.push(next);
-        if (node.nextSibling.textContent.search(/[.!?;:。！？]['"’”]?(\s|.*$)/g) != -1)
-            break;
-        else
-            node = next;
-    }
-
-    let sentence = '';
-    let offset = 0;
-    sentenceNodes = sentenceNodes.filter(x => x.textContent != '' || x.textContent != '-');
-    for (const node of sentenceNodes) {
-        if (backwardindex == 0)
-            offset = sentence.length + window.getSelection().getRangeAt(0).startOffset;
-        backwardindex -= 1;
-        let nodetext = node.textContent;
-        if (nodetext == '-')
-            sentence = sentence.slice(0, sentence.length-1);
-        else
-            sentence += (nodetext[nodetext.length - 1] == '-') ? nodetext.slice(0, nodetext.length - 1) : nodetext + ' ';
-    }
-
-    return { sentence, offset };
+    return Boolean(selection && (
+        isFormControlNode(selection.anchorNode) || isFormControlNode(selection.focusNode)
+    ));
 }
 
-function getSentence(sentenceNum) {
-    let sentence = '';
-    let offset = 0;
-    const upNum = 4;
-
-    const selection = window.getSelection();
-    let word = (selection.toString() || '').trim();
-
-    if (selection.rangeCount < 1)
-        return;
-
-    let node = selection.getRangeAt(0).commonAncestorContainer;
-
-    if (['INPUT', 'TEXTAREA'].includes(node.tagName)) {
-        return;
+function isValidElement() {
+    try {
+        return !isFormControlSelection(window.getSelection());
+    } catch (error) {
+        return false;
     }
+}
 
-    if (isPDFJSPage()) {
-        let pdfcontext = getPDFNode(node);
-        sentence = escapeHtmlTag(pdfcontext.sentence);
-        offset = pdfcontext.offset;
-    } else {
-        node = getWebNode(node, upNum);
+function getUsableSelection() {
+    try {
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0 || selection.isCollapsed ||
+            isFormControlSelection(selection)) {
+            return null;
+        }
+        const range = selection.getRangeAt(0);
+        const word = selection.toString().trim();
+        if (!word) {
+            return null;
+        }
+        return { selection, range, word };
+    } catch (error) {
+        return null;
+    }
+}
 
-        if (node !== document) {
-            sentence = escapeHtmlTag(node.textContent);
-            offset = getSelectionOffset(node).start;
+function nearestBlock(node) {
+    let element = node && (node.nodeType === 1 ? node : node.parentElement);
+    while (element && element !== document) {
+        if (BLOCK_TAGS.has(element.tagName)) {
+            return element;
+        }
+        element = element.parentElement;
+    }
+    return null;
+}
+
+function normalizeText(text, offset) {
+    let normalized = '';
+    let inWhitespace = false;
+    for (let index = 0; index < text.length; index += 1) {
+        const character = text[index];
+        const whitespace = /[\t\n\r\f \u00a0]/.test(character);
+        if (whitespace) {
+            if (!inWhitespace) {
+                normalized += ' ';
+            }
+            inWhitespace = true;
+        } else {
+            normalized += character;
+            inWhitespace = false;
+        }
+    }
+    const leadingWhitespace = normalized.length - normalized.trimStart().length;
+    const trimmed = normalized.trim();
+    const positionMap = [0];
+    let whitespaceRun = false;
+    let collapsedOffset = 0;
+    for (let index = 0; index < text.length; index += 1) {
+        const whitespace = /[\t\n\r\f \u00a0]/.test(text[index]);
+        if (whitespace) {
+            if (!whitespaceRun) {
+                collapsedOffset += 1;
+            }
+            whitespaceRun = true;
+        } else {
+            collapsedOffset += 1;
+            whitespaceRun = false;
+        }
+        positionMap.push(collapsedOffset);
+    }
+    const mappedOffset = positionMap[Math.max(0, Math.min(offset, text.length))];
+    return {
+        text: trimmed,
+        offset: Math.max(0, Math.min(mappedOffset - leadingWhitespace, trimmed.length))
+    };
+}
+
+function getOrdinaryTextContext(range, word) {
+    const leaf = nearestBlock(range.startContainer);
+    if (!leaf) {
+        return null;
+    }
+    let rawText = '';
+    let rawOffset = -1;
+    let foundAnchor = false;
+    const anchorNode = range.startContainer;
+    const anchorOffset = range.startOffset;
+
+    function visit(node) {
+        if (node.nodeType === 3) {
+            if (node === anchorNode) {
+                rawOffset = rawText.length + anchorOffset;
+                foundAnchor = true;
+            }
+            rawText += node.data;
+            return;
+        }
+        if (node.nodeType !== 1 && node !== leaf) {
+            return;
+        }
+        if (node !== leaf && BLOCK_TAGS.has(node.tagName)) {
+            return;
+        }
+        if (node === anchorNode) {
+            const children = node.childNodes;
+            let count = 0;
+            for (let index = 0; index < Math.min(anchorOffset, children.length); index += 1) {
+                count += children[index].textContent.length;
+            }
+            rawOffset = rawText.length + count;
+            foundAnchor = true;
+        }
+        for (const child of node.childNodes || []) {
+            visit(child);
+        }
+    }
+    visit(leaf);
+    if (!foundAnchor || rawOffset < 0 || !rawText) {
+        return null;
+    }
+    const normalized = normalizeText(rawText, rawOffset);
+    if (!normalized.text) {
+        return null;
+    }
+    const escapedText = escapeHtmlTag(normalized.text);
+    const escapedWord = escapeHtmlTag(word);
+    const escapedOffset = escapeHtmlTag(normalized.text.slice(0, normalized.offset)).length;
+    return { text: escapedText, word: escapedWord, offset: escapedOffset };
+}
+
+function findPdfTextLayer(range) {
+    const anchor = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    for (let current = anchor; current; current = current.parentElement) {
+        if (current.classList && current.classList.contains('textLayer')) {
+            return { root: current, signal: 'class' };
         }
     }
 
-    return cutSentence(word, offset, sentence, sentenceNum);
+    const roleAnchor = anchor && anchor.closest('[role="presentation"]');
+    if (!roleAnchor) {
+        return null;
+    }
+    if (!roleAnchor.textContent.trim()) {
+        return null;
+    }
+    for (let root = roleAnchor.parentElement; root && root !== document.body; root = root.parentElement) {
+        let nonemptyCount = 0;
+        let sawNonempty = false;
+        let emptySinceNonempty = false;
+        let hasEmptyBetween = false;
+
+        function scan(node) {
+            if (node.nodeType !== 1) {
+                return;
+            }
+            if (node.getAttribute('role') === 'presentation') {
+                if (node.textContent.trim()) {
+                    nonemptyCount += 1;
+                    if (sawNonempty && emptySinceNonempty) {
+                        hasEmptyBetween = true;
+                    }
+                    sawNonempty = true;
+                    emptySinceNonempty = false;
+                } else if (sawNonempty) {
+                    emptySinceNonempty = true;
+                }
+            }
+            for (const child of node.children) {
+                scan(child);
+            }
+        }
+        scan(root);
+        if (nonemptyCount >= 2 && hasEmptyBetween) {
+            return { root, signal: 'roles' };
+        }
+        if (BLOCK_TAGS.has(root.tagName) || root.id === 'viewer') {
+            break;
+        }
+    }
+    return null;
 }
 
-function getWebNode(node, deep) {
-    const blockTags = ['LI', 'P', 'DIV', 'BODY'];
-    const nodeName = node.nodeName.toUpperCase();
-    if (blockTags.includes(nodeName) || deep === 0) {
-        return node;
-    } else {
-        return getWebNode(node.parentElement, deep - 1);
+function readPdfLines(layer, range, fallbackOnly = false) {
+    const root = layer.root;
+    const runs = [];
+    const directChildren = [...root.childNodes];
+    let nextBreak = true;
+    let activeTopChild = null;
+
+    function collect(node, topChild) {
+        if (node.nodeType === 3) {
+            if (node.data && !(node.parentNode === root && /^\s+$/.test(node.data))) {
+                const breakBefore = runs.length === 0 || nextBreak || topChild !== activeTopChild;
+                runs.push({ text: node.data, node, breakBefore });
+                activeTopChild = topChild;
+                nextBreak = false;
+            }
+            return;
+        }
+        if (node.nodeType === 1 && node.getAttribute('role') === 'presentation' &&
+            node.childNodes.length === 0 && node.textContent === '') {
+            nextBreak = true;
+            return;
+        }
+        for (const child of node.childNodes || []) {
+            collect(child, topChild);
+        }
+    }
+    for (const child of directChildren) {
+        collect(child, child);
+    }
+    const presentationLines = [...root.querySelectorAll('[role="presentation"]')]
+        .filter(line => line.textContent.trim());
+    if (presentationLines.length >= 2) {
+        const presentationRuns = runs.filter(run => {
+            let current = run.node.parentElement;
+            while (current && current !== root) {
+                if (current.getAttribute('role') === 'presentation') {
+                    return true;
+                }
+                current = current.parentElement;
+            }
+            return false;
+        });
+        runs.splice(0, runs.length, ...presentationRuns);
+    }
+    if (!runs.length) {
+        return null;
+    }
+    let text = '';
+    const mappings = [];
+    const deletedBoundaries = [];
+    for (let index = 0; index < runs.length; index += 1) {
+        const run = runs[index];
+        let value = run.text;
+        if (index > 0 && run.breakBefore) {
+            const previous = runs[index - 1];
+            if (previous.text.endsWith('-') && /\p{L}$/u.test(previous.text.slice(0, -1)) &&
+                /^\p{L}/u.test(value) && !/^\s/.test(value)) {
+                const priorMapping = mappings[mappings.length - 1];
+                text = text.slice(0, -1);
+                priorMapping.end -= 1;
+                priorMapping.positionMap.pop();
+                deletedBoundaries.push(text.length);
+            } else if (previous.text.endsWith('\u00ad')) {
+                const priorMapping = mappings[mappings.length - 1];
+                text = text.slice(0, -1);
+                priorMapping.end -= 1;
+                priorMapping.positionMap.pop();
+            } else if (!/\s$/.test(text) && !/^\s/.test(value)) {
+                text += ' ';
+            }
+        } else if (index > 0 && !run.breakBefore) {
+            const prior = runs[index - 1].text;
+            if (prior.endsWith('\u00ad')) {
+                const priorMapping = mappings[mappings.length - 1];
+                text = text.slice(0, -1);
+                priorMapping.end -= 1;
+                priorMapping.positionMap.pop();
+            }
+        }
+        const start = text.length;
+        text += value;
+        const positionMap = [];
+        for (let rawOffset = 0; rawOffset <= value.length; rawOffset += 1) {
+            positionMap.push(start + rawOffset);
+        }
+        mappings.push({ node: run.node, start, end: text.length, positionMap });
+    }
+    const selection = window.getSelection();
+    const anchor = range.startContainer;
+    const anchorMapping = mappings.find(mapping => mapping.node === anchor);
+    let word = (selection.toString() || '').trim();
+    let offset = -1;
+    const useFallback = fallbackOnly || range.startContainer.nodeType !== 3 || range.endContainer.nodeType !== 3;
+    if (anchorMapping) {
+        offset = anchorMapping.positionMap[range.startOffset];
+    } else if (!useFallback) {
+        return null;
+    }
+    if (useFallback) {
+        const selectedRuns = [];
+        for (const mapping of mappings) {
+            const runRange = document.createRange();
+            runRange.selectNodeContents(mapping.node);
+            if (!range.intersectsNode(mapping.node)) {
+                continue;
+            }
+            const intersection = range.cloneRange();
+            if (intersection.compareBoundaryPoints(Range.START_TO_START, runRange) < 0) {
+                intersection.setStart(mapping.node, 0);
+            }
+            if (intersection.compareBoundaryPoints(Range.END_TO_END, runRange) > 0) {
+                intersection.setEnd(mapping.node, mapping.node.length);
+            }
+            if (intersection.startContainer === mapping.node && intersection.endContainer === mapping.node &&
+                intersection.endOffset > intersection.startOffset) {
+                selectedRuns.push({ mapping, start: intersection.startOffset, end: intersection.endOffset });
+            }
+        }
+        if (!word || !selectedRuns.length) {
+            return null;
+        }
+        const firstRun = selectedRuns[0];
+        const lastRun = selectedRuns[selectedRuns.length - 1];
+        offset = firstRun.mapping.positionMap[firstRun.start];
+        const selectedEnd = lastRun.mapping.positionMap[lastRun.end];
+        const touchedBoundary = deletedBoundaries.find(boundary => boundary >= offset && boundary <= selectedEnd);
+        if (touchedBoundary !== undefined) {
+            let start = touchedBoundary;
+            let end = touchedBoundary;
+            while (start > 0 && /\p{L}/u.test(text[start - 1])) start -= 1;
+            while (end < text.length && /\p{L}/u.test(text[end])) end += 1;
+            word = text.slice(start, end);
+            offset = start;
+        } else if (text.slice(offset, selectedEnd).trim() !== word) {
+            return null;
+        }
+    }
+    const touched = deletedBoundaries.some(boundary => offset === boundary || offset === boundary + 1 ||
+        (offset < boundary && offset + word.length >= boundary));
+    if (touched) {
+        let start = offset;
+        let end = offset + word.length;
+        while (start > 0 && /\p{L}/u.test(text[start - 1])) start -= 1;
+        while (end < text.length && /\p{L}/u.test(text[end])) end += 1;
+        word = text.slice(start, end);
+        offset = start;
+    }
+    const normalized = normalizeText(text, offset);
+    return {
+        text: escapeHtmlTag(normalized.text),
+        word: escapeHtmlTag(word),
+        offset: escapeHtmlTag(normalized.text.slice(0, normalized.offset)).length
+    };
+}
+
+function readSelectionContext() {
+    try {
+        const usable = getUsableSelection();
+        if (!usable) {
+            return null;
+        }
+        const pdfLayer = findPdfTextLayer(usable.range);
+        let context;
+        if (pdfLayer) {
+            context = readPdfLines(pdfLayer, usable.range);
+            if (!context) {
+                context = readPdfLines(pdfLayer, usable.range, true);
+            }
+        } else {
+            context = getOrdinaryTextContext(usable.range, usable.word);
+        }
+        if (!context || !context.text) {
+            return null;
+        }
+        return context;
+    } catch (error) {
+        return null;
     }
 }
 
 function selectedText() {
-    const selection = window.getSelection();
-    return (selection.toString() || '').trim();
+    const context = readSelectionContext();
+    return context ? context.word : '';
 }
 
-function isValidElement() {
-    // if (document.activeElement.getAttribute('contenteditable')) 
-    //     return false;
-
-    const invalidTags = ['INPUT', 'TEXTAREA'];
-    const nodeName = document.activeElement.nodeName.toUpperCase();
-    if (invalidTags.includes(nodeName)) {
-        return false;
-    } else {
-        return true;
+function getSentence(sentenceNum) {
+    const context = readSelectionContext();
+    if (!context) {
+        return '';
     }
+    return cutSentence(context.word, context.offset, context.text, sentenceNum);
 }
