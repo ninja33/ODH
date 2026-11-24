@@ -37,7 +37,7 @@ class ODHServiceworker {
     }
 
     async onCommand(command) {
-        if (command != 'enabled') return;
+        if (command !== 'enabled') return;
         // WHY: the constructor's read may still be in flight; toggling on null options
         // used to throw and leave the shortcut dead.
         if (!this.options) return;
